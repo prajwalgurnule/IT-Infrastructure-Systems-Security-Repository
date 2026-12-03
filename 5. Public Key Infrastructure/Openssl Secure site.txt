@@ -1,0 +1,336 @@
+## BIND9 DNS Server Configuration (Forward & Reverse Lookup Zones)
+
+1. sudo apt install bind9 dnsutils -y 
+
+3. sudo vim /etc/bind/named.conf.options   
+# Configure global DNS options (forwarders, listen-on, allow-query)
+	options {
+		forwarders {
+			192.168.201.135;
+	};
+};
+
+
+4. sudo systemctl restart bind9.service   # Apply global options
+
+5. sudo vim /etc/bind/named.conf.local   
+
+zone "260840123032.com" {
+    type master;
+    file "/etc/bind/db.260840123032.com.local";
+};
+
+zone "201.168.192.in-addr.arpa" {
+    type master;
+    file "/etc/bind/db.192";
+};
+
+
+6. sudo vim /etc/bind/db.260840123002.com.local   
+# Create forward zone file (SOA, NS, and A records)
+
+$TTL 86400
+@   IN  SOA ns.260840123032.com. admin.260840123032.com. (
+        2026120101 ; Serial
+        3600       ; Refresh
+        1800       ; Retry
+        604800     ; Expire
+        86400      ; Negative Cache TTL
+)
+@       IN  NS  ns.260840123032.com.
+ns     IN  A   192.168.201.135
+www     IN  A   192.168.201.135
+server IN  A   192.168.201.135
+
+7. sudo vim /etc/bind/db.192   
+# Create reverse zone file (SOA, NS, and PTR records)
+
+$TTL 86400
+@   IN  SOA ns.260840123032.com. admin.260840123032.com. (
+        2026120101 ; Serial
+        3600       ; Refresh
+        1800       ; Retry
+        604800     ; Expire
+        86400      ; Negative Cache TTL
+)
+@       IN  NS  ns.260840123032.com.
+135     IN  PTR ns.260840123032.com.
+135     IN  PTR www.260840123032.com.
+135     IN  PTR server.260840123032.com.
+
+
+
+8. sudo systemctl restart bind9.service   
+# Reload BIND9
+
+
+
+## PKI Setup: Packages, Directory Structure & Root CA Initialization
+
+11. sudo apt install apache2   
+# Verify Apache2 web server is installed apache2 is already the newest version (2.4.68-1ubuntu6.2).
+
+
+
+12. sudo apt install openssl bind9 apache2 dnsutils openssh-server openssh-client -y
+# Ensure all required PKI, web, DNS, and SSH packages are installed
+
+13. mkdir -p ~/pki/rootca/{certs,csr,private} ~/pki/subca/{certs,csr,private} ~/pki/web/{certs,csr,private}   
+# Create 3-tier PKI directory hierarchy (Root CA, Sub CA, Web Server)
+
+14. sudo apt install tree   
+# Install 'tree' utility to visualize directory layout
+
+15. tree ~/pki   
+# Verify PKI folder structure (13 directories created)
+
+/home/root1/pki
+├── rootca
+│   ├── certs
+│   ├── csr
+│   └── private
+├── subca
+│   ├── certs
+│   ├── csr
+│   └── private
+└── web
+    ├── certs
+    ├── csr
+    └── private
+
+13 directories, 0 files
+
+16. chmod 777 ~/pki/*/private  
+ 
+# Set permissions on private key folders (in production, use 700 so only owner can read)
+
+
+17. openssl genrsa -traditional -out ~/pki/rootca/private/rootca.key 2048 
+  
+# Generate 2048-bit RSA private key (traditional PEM format) for Root CA
+
+
+18. ls ~/pki/rootca/private/ 
+  
+# Confirm rootca.key was generated
+rootca.key
+
+19. openssl req -new -key ~/pki/rootca/private/rootca.key -out ~/pki/rootca/csr/rootca.csr -subj "/C=IN/ST=MH/L=PUNE/O=CDAC/OU=ACTS/CN=rootca/emailAddress=tp@cdac.in"  
+ 
+# Create Certificate Signing Request (CSR) for Root CA
+
+20. cd ~/pki/rootca/   
+
+# Move into Root CA working directory
+
+21. vim rootca_ext.cnf   
+
+# Create X.509 v3 extension file for self-signing Root CA
+
+basicConstraints = critical, CA:TRUE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = none
+keyUsage = keyCertSign, cRLSign
+nsCertType = sslCA, emailCA, objCA
+nsComment = "xca certificate"
+
+
+## Root CA Self-Signing & Extension Troubleshooting
+
+
+24. openssl x509 -req -in csr/rootca.csr -signkey private/rootca.key -out certs/rootca.crt -days 3653 -sha256 -extfile rootca_ext.cnf   
+
+# Self-sign Root CA certificate for 10 years (3653 days) using SHA-256
+Certificate request self-signature ok
+subject=C=IN, ST=MH, L=PUNE, O=CDAC, OU=ACTS, CN=rootca, emailAddress=tp@cdac.in
+
+
+
+## Subordinate / Intermediate CA (Sub CA) Setup & Signing
+
+25. openssl genrsa -traditional -out private/subca.key 2048   
+
+# Generate 2048-bit RSA private key for Sub CA
+
+26. openssl req -new -key private/subca.key -out csr/subca.csr -subj "/C=IN/ST=MH/L=PUNE/O=CDAC/OU=ACTS/CN=subca/emailAddress=tp@cdac.in"   
+
+# Create CSR for Sub CA
+
+27. vim subca_ext.cnf 
+  
+# Create X.509 v3 extension file for Sub CA (CA:TRUE, authorityKeyIdentifier = keyid links to Root CA)
+
+basicConstraints = critical, CA:TRUE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+keyUsage = keyCertSign, cRLSign
+nsCertType = sslCA, emailCA, objCA
+nsComment = "xca certificate"
+
+
+28. openssl x509 -req -in csr/subca.csr -CA ../rootca/certs/rootca.crt -CAkey ../rootca/private/rootca.key -CAcreateserial -out certs/subca.crt -days 1826 -sha256 -extfile subca_ext.cnf   
+
+# Sign Sub CA certificate using Root CA for 5 years (1826 days); -CAcreateserial generates rootca.srl
+Certificate request self-signature ok
+subject=C=IN, ST=MH, L=PUNE, O=CDAC, OU=ACTS, CN=subca, emailAddress=tp@cdac.in
+
+
+
+## Web Server (End-Entity) Certificate Setup (260840123032.com)
+
+29. openssl genrsa -traditional -out private/260840123002.com.key 2048 
+  
+# Generate 2048-bit RSA private key for web server
+
+30. ls private/  
+ 
+# Confirm web server private key was created 260840123032.com.key
+
+31. openssl req -new -key private/260840123032.com.key -out csr/260840123032.com.csr -subj "/C=IN/ST=MH/L=PUNE/O=CDAC/OU=ACTS/CN=260840123032.com/emailAddress=tp@cdac.in"   
+
+# Generate CSR with Common Name 260840123032.com
+
+32. vim server_ext.cnf   
+
+# Create X.509 v3 server extension file (CA:FALSE, serverAuth EKU, and Subject Alternative Names for apex & www)
+
+basicConstraints = critical, CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+keyUsage = critical, digitalSignature, nonRepudiation, keyEncipherment, keyAgreement
+extendedKeyUsage = serverAuth, clientAuth, codeSigning, emailProtection, timeStamping, 1.3.6.1.5.5.7.3.21, 1.2.840.113583.1.1.5
+subjectAltName = @alt_names
+nsCertType = server
+nsComment = "xca certificate"
+
+[alt_names]
+DNS.1 = 260840123032.com
+DNS.2 = www.260840123032.com
+
+
+
+## Web Certificate Signing, Chain Creation & Apache2 SSL VirtualHost
+
+
+
+33. openssl x509 -req -in csr/260840123032.com.csr -CA ../subca/certs/subca.crt -CAkey ../subca/private/subca.key -CAcreateserial -out certs/260840123032.com.crt -days 365 -sha256 -extfile server_ext.cnf   
+
+# Sign web server certificate using Sub CA for 1 year (365 days)
+Certificate request self-signature ok
+subject=C=IN, ST=MH, L=PUNE, O=CDAC, OU=ACTS, CN=260840123032.com, emailAddress=tp@cdac.in
+
+
+
+
+34. cat certs/260840123032.com.crt ../subca/certs/subca.crt > certs/chain.crt   
+
+# Bundle leaf server cert + Sub CA cert
+
+35. cat certs/260840123032.com.crt ../subca/certs/subca.crt ../rootca/certs/rootca.crt > certs/fullchain.crt   
+
+# Bundle full certificate chain (leaf + Sub CA + Root CA)
+
+36. grep -c BEGIN certs/chain.crt certs/fullchain.crt   
+
+# Verify certificate counts in bundles (chain=2, fullchain=3)
+
+certs/chain.crt:2
+certs/fullchain.crt:3
+
+37. sudo vim /etc/apache2/sites-available/260840123032-ssl.conf   
+
+# Create Apache2 HTTPS VirtualHost config
+
+38. sudo cat /etc/apache2/sites-available/260840123032-ssl.conf   
+# Inspect initial Apache2 SSL config
+
+<VirtualHost *:443> 
+	ServerName 260840123032.com  
+	ServerAlias www.260840123032.com 
+	DocumentRoot /var/www/html  
+	SSLEngine on  
+	SSLCertificateFile /home/[pki]/pki/web/certs/fullchain.crt  
+	SSLCertificateKeyFile /home/[pki]/pki/web/private/260840123032.com.key 
+</VirtualHost>
+
+
+## Enabling Apache2 SSL Site & Troubleshooting Certificate Path
+
+
+39. cd /etc/apache2/sites-available   
+
+# Move to Apache2 sites-available directory
+
+40. sudo a2enmod ssl   
+
+# Enable Apache2 SSL module
+Considering dependency mime for ssl:
+Module mime already enabled
+Considering dependency socache_shmcb for ssl:
+Module socache_shmcb already enabled
+Module ssl already enabled
+
+41. sudo a2ensite 260840123002-ssl   
+
+# Enable custom SSL VirtualHost (requires sudo to write to sites-enabled)
+Enabling site 260840123002-ssl.
+To activate the new configuration, you need to run:
+  systemctl reload apache2
+
+42. systemctl reload apache2   
+
+43. systemctl status apache2.service   
+
+
+44. tree ~/pki/   
+
+# Verify full 3-tier PKI tree (13 directories, 16 files) and confirm exact path '/home/root1/pki/'
+/home/root1/pki/
+├── rootca
+│   ├── certs
+│   │   ├── rootca.crt
+│   │   └── rootca.srl
+│   ├── csr
+│   │   └── rootca.csr
+│   ├── private
+│   │   └── rootca.key
+│   └── rootca_ext.cnf
+├── subca
+│   ├── certs
+│   │   ├── subca.crt
+│   │   └── subca.srl
+│   ├── csr
+│   │   └── subca.csr
+│   ├── private
+│   │   └── subca.key
+│   └── subca_ext.cnf
+└── web
+    ├── certs
+    │   ├── 260840123032.com.crt
+    │   ├── chain.crt
+    │   └── fullchain.crt
+    ├── csr
+    │   └── 260840123032.com.csr
+    ├── private
+    │   └── 260840123002.com.key
+    └── server_ext.cnf
+
+13 directories, 16 files
+
+
+
+
+
+WinSCP then certmgr.msc
+chain.crt 	----> Intermediate Certification Auth. ---> Certificate
+fullchain.crt 	----> Trusted Root Certificate ---> Certificate
+260840123002.com.crt --> Personal ----> Certificate
+
+
+open Notebook and open C:\\Windows\System32\driver\etc\hosts ----> Add Your Host
+
+192.168.201.135		www.260840123002.com
+
+
+
+
