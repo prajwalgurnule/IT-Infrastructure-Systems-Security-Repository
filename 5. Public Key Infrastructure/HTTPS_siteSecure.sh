@@ -427,7 +427,7 @@ printf '  - %s\n' "${PKGS[@]}"
 
 log "Updating package repositories"
 
-$SUDO "${APT[@]}" update
+#$SUDO "${APT[@]}" update
 
 ok "Repository update completed"
 
