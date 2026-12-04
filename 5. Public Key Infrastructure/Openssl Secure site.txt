@@ -254,8 +254,9 @@ certs/fullchain.crt:3
 </VirtualHost>
 
 
-## Enabling Apache2 SSL Site & Troubleshooting Certificate Path
 
+
+## Enabling Apache2 SSL Site & Troubleshooting Certificate Path
 
 39. cd /etc/apache2/sites-available   
 
@@ -273,7 +274,7 @@ Module ssl already enabled
 41. sudo a2ensite 260840123002-ssl   
 
 # Enable custom SSL VirtualHost (requires sudo to write to sites-enabled)
-Enabling site 260840123002-ssl.
+Enabling site 260840123032-ssl.
 To activate the new configuration, you need to run:
   systemctl reload apache2
 
@@ -312,7 +313,7 @@ To activate the new configuration, you need to run:
     ├── csr
     │   └── 260840123032.com.csr
     ├── private
-    │   └── 260840123002.com.key
+    │   └── 260840123032.com.key
     └── server_ext.cnf
 
 13 directories, 16 files
@@ -322,15 +323,19 @@ To activate the new configuration, you need to run:
 
 
 WinSCP then certmgr.msc
+rootca.crt -----> Trusted Root Certificate ---> Certificate
+
+
+Optional : - 
 chain.crt 	----> Intermediate Certification Auth. ---> Certificate
 fullchain.crt 	----> Trusted Root Certificate ---> Certificate
-260840123002.com.crt --> Personal ----> Certificate
+260840123032.com.crt --> Personal ----> Certificate
 
 
 open Notebook and open C:\\Windows\System32\driver\etc\hosts ----> Add Your Host
 
-192.168.201.135		www.260840123002.com
+192.168.201.135		www.260840123032.com
 
 
-
-
+Firefox (any OS)
+Settings > Privacy & Security > Certificates > View Certificates > Authorities > Import root.crt > tick 'Trust this CA to identify websites'
