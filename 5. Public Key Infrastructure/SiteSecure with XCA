@@ -1,0 +1,140 @@
+Root
+-->	Private Keys tab > New Key: name root, type RSA, size 4096 > Create
+-->	Certificates tab > New Certificate
+-->	Source tab: Create a self signed certificate, signature algorithm SHA 256. Template [default] CA > Apply extensions
+-->	Subject tab: Country IN, Organisation CDAC, Common Name DITISS Root CA. Private key: root
+-->	Extensions tab: type Certification Authority, time range 10 years > Apply
+--> Key usage tab: Certificate Sign, CRL Sign > OK
+
+Sub
+--> Private Keys tab > New Key: name sub, RSA 2048 > Create
+-->	Certificates tab > New Certificate
+-->	Source tab: Use this Certificate for signing: DITISS Root CA. Template [default] CA > Apply extensions
+-->	Subject tab: Common Name DITISS Sub CA. Private key: sub
+-->	Extensions tab: type Certification Authority, path length 0, time range 5 years > Apply
+-->	Key usage tab: Certificate Sign, CRL Sign > OK
+
+Server
+-->	Private Keys tab > New Key: server, RSA 2048 > Create
+-->	Certificates tab > New Certificate
+-->	Source tab: Use this Certificate for signing: DITISS Sub CA. Template [default] TLS_server > Apply extensions
+-->	Subject tab: Common Name www.cdac.ac.in. Private key: server
+-->	Extensions tab: type End Entity, time range 1 year > Apply. Subject alternative name: DNS:www.cdac.ac.in, DNS:cdac.ac.in
+-->	Key usage tab: confirm Digital Signature, Key Encipherment, TLS Web Server Authentication > OK
+
+
+Export via XCA
+--> Certificates tab > select DITISS Root CA > Export > format PEM > save as ~/pkilab/root.crt
+--> Also export sub.crt and server.crt files from the Certificates tab
+-->	Select www.itiss.com > Export > format PEM chain > save as fullchain.crt
+-->	Private Keys tab > select server > Export > PEM private, no password > save as server.key
+-->	Copy all files to ~/pkilab if you saved them elsewhere
+
+--------------------------------------------------------------------
+Configuration Steps ----------
+
+1. sudo apt install openssl bind9 apache2 dnsutils openssh-server openssh-client -y 
+
+3. sudo vim /etc/bind/named.conf.options   
+# Configure global DNS options (forwarders, listen-on, allow-query)
+	options {
+		forwarders {
+			192.168.201.135;
+	};
+};
+
+
+4. sudo systemctl restart bind9.service   # Apply global options
+
+5. sudo vim /etc/bind/named.conf.local   
+
+zone "260840123032.com" {
+    type master;
+    file "/etc/bind/db.260840123032.com.local";
+};
+
+zone "201.168.192.in-addr.arpa" {
+    type master;
+    file "/etc/bind/db.192";
+};
+
+
+6. sudo vim /etc/bind/db.260840123002.com.local   
+# Create forward zone file (SOA, NS, and A records)
+
+$TTL 86400
+@   IN  SOA ns.260840123032.com. admin.260840123032.com. (
+        2026120101 ; Serial
+        3600       ; Refresh
+        1800       ; Retry
+        604800     ; Expire
+        86400      ; Negative Cache TTL
+)
+@       IN  NS  ns.260840123032.com.
+ns     IN  A   192.168.201.135
+www     IN  A   192.168.201.135
+server IN  A   192.168.201.135
+
+7. sudo vim /etc/bind/db.192   
+# Create reverse zone file (SOA, NS, and PTR records)
+
+$TTL 86400
+@   IN  SOA ns.260840123032.com. admin.260840123032.com. (
+        2026120101 ; Serial
+        3600       ; Refresh
+        1800       ; Retry
+        604800     ; Expire
+        86400      ; Negative Cache TTL
+)
+@       IN  NS  ns.260840123032.com.
+135     IN  PTR ns.260840123032.com.
+135     IN  PTR www.260840123032.com.
+135     IN  PTR server.260840123032.com.
+
+
+8. sudo systemctl restart bind9.service 
+
+37. sudo vim /etc/apache2/sites-available/260840123032-ssl.conf   
+
+# Create Apache2 HTTPS VirtualHost config
+
+38. sudo cat /etc/apache2/sites-available/260840123032-ssl.conf   
+# Inspect initial Apache2 SSL config
+
+<VirtualHost *:443> 
+	ServerName 260840123032.com  
+	ServerAlias www.260840123032.com 
+	DocumentRoot /var/www/html  
+	SSLEngine on  
+	SSLCertificateFile /home/[pki]/PKI/itiss.com.crt  
+	SSLCertificateKeyFile /home/[pki]/PKI/server.key
+  SSLCertificateFile /home/[pki]/PKI/rootca.crt 
+</VirtualHost>
+
+
+## Enabling Apache2 SSL Site & Troubleshooting Certificate Path
+
+
+39. cd /etc/apache2/sites-available   
+
+# Move to Apache2 sites-available directory
+
+40. sudo a2enmod ssl   
+
+# Enable Apache2 SSL module
+Considering dependency mime for ssl:
+Module mime already enabled
+Considering dependency socache_shmcb for ssl:
+Module socache_shmcb already enabled
+Module ssl already enabled
+
+41. sudo a2ensite 260840123002-ssl   
+
+# Enable custom SSL VirtualHost (requires sudo to write to sites-enabled)
+Enabling site 260840123002-ssl.
+To activate the new configuration, you need to run:
+  systemctl reload apache2
+
+42. systemctl reload apache2   
+
+43. systemctl status apache2.service
