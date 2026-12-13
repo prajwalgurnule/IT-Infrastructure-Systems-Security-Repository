@@ -1,0 +1,45 @@
+[ndc@localhost ~]$ sudo iptables -t nat -A POSTROUTING -s 192.168.120.0/24 -o ens160 -j MASQUERADE
+[ndc@localhost ~]$ sudo iptables -t nat -L -n -v --line-numbers
+Chain PREROUTING (policy ACCEPT 0 packets, 0 bytes)
+num   pkts bytes target     prot opt in     out     source               destination         
+
+Chain INPUT (policy ACCEPT 0 packets, 0 bytes)
+num   pkts bytes target     prot opt in     out     source               destination         
+
+Chain OUTPUT (policy ACCEPT 0 packets, 0 bytes)
+num   pkts bytes target     prot opt in     out     source               destination         
+
+Chain POSTROUTING (policy ACCEPT 157 packets, 12228 bytes)
+num   pkts bytes target     prot opt in     out     source               destination                   
+1       92  7589 MASQUERADE  all  --  *      ens160  192.168.120.0/24     0.0.0.0/0           
+
+
+[ndc@localhost ~]$ sudo iptables -I FORWARD 1 -s 192.168.120.0/24 -d 192.168.1.102 -p icmp -j REJECT
+
+[ndc@localhost ~]$ sudo iptables -L FORWARD --line
+Chain FORWARD (policy ACCEPT)
+num  target     prot opt source               destination         
+1    REJECT     icmp --  192.168.120.0/24     localhost.localdomain  reject-with icmp-port-unreachable
+
+[ndc@localhost ~]$ sudo iptables -I FORWARD -s 192.168.120.0/24 -p tcp -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 
+
+[ndc@localhost ~]$ sudo iptables -I FORWARD -d 192.168.120.0/24 -p tcp -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 
+
+[ndc@localhost ~]$ sudo iptables -L FORWARD --line
+Chain FORWARD (policy ACCEPT)
+num  target     prot opt source               destination         
+1    ACCEPT     tcp  --  anywhere             192.168.120.0/24     ctstate RELATED,ESTABLISHED
+2    ACCEPT     tcp  --  192.168.120.0/24     anywhere             ctstate RELATED,ESTABLISHED
+3    REJECT     icmp --  192.168.120.0/24     localhost.localdomain  reject-with icmp-port-unreachable
+
+[ndc@localhost ~]$ sudo iptables -I FORWARD -s 192.168.120.10 -d www.microsoft.com -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT
+[ndc@localhost ~]$ sudo iptables -I FORWARD -s 192.168.120.10 -d www.micromax.in -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT
+[ndc@localhost ~]$ sudo iptables -I FORWARD -s 192.168.120.10 -d www.cdac.in -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT
+[ndc@localhost ~]$ 
+
+
+# Enable SSH
+[ndc@localhost ~]$ sudo iptables -t nat -A PREROUTING -p tcp --dport 22 -j DNAT --to-destination 192.168.120.10:22
+[ndc@localhost ~]$ sudo iptables -I FORWARD 1 -p tcp -d 192.168.120.10 --dport 22 -j ACCEPT
+[ndc@localhost ~]$ sudo iptables -I FORWARD 1 -p tcp -s 192.168.120.10 --sport 22 -j ACCEPT
+[ndc@localhost ~]$ 
