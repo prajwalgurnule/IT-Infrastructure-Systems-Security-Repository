@@ -59,6 +59,7 @@ Snort successfully validated the configuration!
 then the snort is successfully installed.
 
 Now create a test rule in the local.rules file
+
 sudo vi /etc/snort/rules/local.rules
 
 add following rule.
@@ -101,7 +102,6 @@ WantedBy=multi-user.target
 save the file.
 
 sudo systemctl daemon-reload
-
 sudo systemctl start snort
 sudo systemctl status snort
 
@@ -114,3 +114,77 @@ Note- You may have to disable SELinux.
 
 
 
+--------- TASK -------------
+
+
+Rule 1: Detect Ping to Google DNS (8.8.8.8)
+
+	alert icmp $HOME_NET any -> 8.8.8.8 any (msg:"Pinging to Google"; sid:1000002; rev:1;)
+	
+	Test:
+		ping -c 4 8.8.8.8
+	Expected alert:
+		Pinging to Google
+
+
+Rule 2: Detect Facebook Website Attempt
+
+alert udp 192.168.72.20 53 -> $HOME_NET any (msg:"Trying Facebook Access"; content:"facebook"; nocase; sid:1000003; rev:1;)
+	
+	Test:
+		nslookup facebook.com
+	Expected alert:
+		Trying Facebook Access
+
+
+Rule 3: Detect Instagram Website Attempt
+
+alert udp 192.168.72.20 53 -> $HOME_NET any (msg:"Trying Instagram Access"; content:"instagram"; nocase; sid:1000004; rev:1;)
+
+	Test:
+		nslookup instagram.com
+	Expected alert:
+		Trying Instagram Access
+
+
+Rule 4: Detect ICMP Packets Larger Than 128 Bytes
+
+alert icmp any any -> $HOME_NET any (msg:"Possible Ping of Death"; dsize:>128; sid:1000005; rev:1;)
+	Test:
+		ping -c 4 -s 255 192.168.72.20
+	Expected alert:
+		Possible Ping of Death
+
+
+Rule 5: Detect ICMP Packets with TTL Less Than 5
+
+alert icmp any any -> $HOME_NET any (msg:"Vulnerable TTL Value"; ttl:<5; sid:1000006; rev:1;)
+
+	Test:
+		ping -c 4 -t 3 192.168.72.20
+	Expected alert:
+		Vulnerable TTL Value
+
+
+Rule 6: Detect Port Scanning Activity Using Detection Filter
+
+alert tcp any any -> $HOME_NET any (msg:"Possible Port Scanning"; flags:S; detection_filter:track by_src, count 20, seconds 3; sid:1000007; rev:1;)
+
+	on Kali Linux direct Test or Install Nmap:
+		sudo dnf install -y nmap
+	Test on an authorized lab machine:
+		sudo nmap -sS -Pn -p 1-100 192.168.72.20
+	Expected alert:
+		Possible Port Scanning
+
+
+Rule 7: Detect Ping Flood Using Detection Filter
+
+alert icmp any any -> $HOME_NET any (msg:"Possible Ping Flood"; detection_filter:track by_src, count 15, seconds 5; sid:1000008; rev:1;)
+
+	on Kali Linux direct Test or Install hping3 if available:
+		sudo dnf install -y hping3
+	Test with a limited number of packets:
+		sudo hping3 --icmp -c 30 -i u100000 192.168.72.20
+	Expected alert:
+		Possible Ping Flood
