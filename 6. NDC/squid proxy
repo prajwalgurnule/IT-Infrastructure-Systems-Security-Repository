@@ -1,0 +1,43 @@
+sudo dnf install squid -y
+cd /etc/squid
+
+sudo nano all-net-sites.txt
+sudo cat all-net-sites.txt
+      www.microsoft.com
+      www.cdac.in
+
+sudo cat client1.txt
+sudo nano client1.txt
+sudo cat client1.txt
+      www.python.org
+      www.wikipedia.com
+
+sudo nano client2.txt 
+sudo cat client2.txt
+      www.flipkart.com
+      www.myntra.com
+
+sudo vim squid.conf
+# line no 50
+ acl lab_net src 192.168.120.0/24
+ acl all-net-sites dstdomain "/etc/squid/all-net-sites.txt"
+ acl client1 src 192.168.120.10
+ acl cl1-sites dstdomain "/etc/squid/client1.txt"
+ acl client2 src 192.168.120.20
+ acl cl2-sites dstdomain "/etc/squid/client2.txt"
+ http_access allow all-net-sites lab_net
+ http_access allow cl1-sites client1
+ http_access allow cl2-sites client2
+ http_access deny all
+ 
+ acl ai-sites dstdomain "/etc/squid/aisites.txt"
+ acl ai-time time SMTWHFA 9:00-23:00
+ http_access deny ai-sites ai-time lab_net
+ http_access allow ai-sites lab_net
+
+:wq ---- save
+
+sudo systemctl reload squid
+sudo systemctl start squid
+
+ON client set ip address = WAN IP .... proxy to 3128 and browse websites 
