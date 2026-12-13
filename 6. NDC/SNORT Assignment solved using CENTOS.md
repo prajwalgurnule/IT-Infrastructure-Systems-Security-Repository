@@ -21,7 +21,6 @@
 sudo dnf install -y epel-release
 sudo dnf install -y dnf-plugins-core
 sudo dnf config-manager --set-enabled crb
-sudo dnf update -y
 
 sudo dnf install -y gcc gcc-c++ libnetfilter_queue-devel git flex bison zlib zlib-devel pcre pcre-devel libdnet libdnet-devel libnghttp2 wget xz-devel
 ```
@@ -30,9 +29,7 @@ sudo dnf install -y gcc gcc-c++ libnetfilter_queue-devel git flex bison zlib zli
 
 ```bash
 cd ~
-
-wget https://www.snort.org/downloads/snort/snort-2.9.20-1.f35.x86_64.rpm
-
+sudo wget https://www.snort.org/downloads/snort/snort-2.9.20-1.f35.x86_64.rpm
 sudo dnf install -y ./snort-2.9.20-1.f35.x86_64.rpm
 ```
 
@@ -46,7 +43,6 @@ If required, create the library symlink after verifying the target exists:
 
 ```bash
 ls -l /usr/lib64/libdnet.so*
-
 sudo ln -s /usr/lib64/libdnet.so.1.0.1 /usr/lib64/libdnet.1
 ```
 
