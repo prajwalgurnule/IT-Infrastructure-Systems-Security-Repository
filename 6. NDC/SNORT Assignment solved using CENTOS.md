@@ -104,6 +104,10 @@ Open the local rules file:
 
 ```bash
 sudo vi /etc/snort/rules/local.rules
+
+# add following rule.
+
+alert icmp $HOME_NET any -> $EXTERNAL_NET any (msg:"Ping from LAN"; sid:1000001; rev:001;)
 ```
 
 Add the following rules.
