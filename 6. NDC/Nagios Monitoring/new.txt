@@ -1,0 +1,418 @@
+========================================================================
+NAGIOS DIRECTORY STRUCTURE & INCIDENT PREVENTION GUIDE
+========================================================================
+
+## 1. Configuration Directory: `/usr/local/nagios/etc/` (2 Directories, 13 Files)
+
+### Top-Level Configuration Files
+-> `nagios.cfg`
+   - Main Nagios Core daemon configuration file controlling log paths, check intervals, state retention, and which object `.cfg` files/directories (`cfg_dir=/usr/local/nagios/etc/servers`) are loaded.
+-> `cgi.cfg`
+   - Controls Nagios WebGUI permissions, authentication behavior, and which users (`nagiosadmin`) can view hosts/services or submit external commands.
+-> `htpasswd.users`
+   - Stores Apache Basic Authentication usernames and encrypted password hashes for logging into `http://<nagios-ip>/nagios`.
+-> `resource.cfg`
+   - Stores global user macros (such as `$USER1$=/usr/local/nagios/libexec`) and sensitive credentials/tokens so they stay hidden from the WebGUI.
+
+### `objects/` Subdirectory (`/usr/local/nagios/etc/objects/`)
+-> `commands.cfg`
+   - Defines all command templates (`check_ncpa`, `check_nrpe`, `check_http`, `check_ping`, notification commands) mapping command names to executable plugins in `libexec/`.
+-> `contacts.cfg`
+   - Defines administrator contacts (`nagiosadmin`), email addresses, and notification rules for receiving `WARNING` / `CRITICAL` alerts.
+-> `templates.cfg`
+   - Provides reusable inheritance templates (`generic-host`, `linux-server`, `generic-service`) so individual host/service configs stay short and consistent.
+-> `timeperiods.cfg`
+   - Defines monitoring and alerting schedules (`24x7`, `workhours`, `nonworkhours`) controlling when checks run and when alerts are sent.
+-> `localhost.cfg`
+   - Default monitoring configuration for the Nagios server itself (CPU load, root disk, swap, HTTP, SSH, total processes).
+-> `switch.cfg` / `printer.cfg` / `windows.cfg`
+   - Sample configuration templates for monitoring network switches/routers (via SNMP), printers, and Windows hosts.
+
+### `servers/` Subdirectory (`/usr/local/nagios/etc/servers/`)
+-> `client2.cfg`
+   - Custom per-host configuration file defining `client2` (`192.168.74.224`) and all active service checks assigned to it (`CPU Usage`, `Memory Usage`, `Disk Usage`, `HTTP Web Server`).
+
+---
+
+## 2. Executable Plugins Directory: `/usr/local/nagios/libexec/` (64 Plugins)
+
+### Agent & Remote Protocol Plugins
+-> `check_ncpa.py` : Queries the NCPA agent on remote Linux/Windows hosts over HTTPS port `5693` using an API token (`-t`).
+-> `check_nrpe`    : Queries the classic NRPE agent on remote Linux hosts over port `5666` to execute local plugins.
+-> `check_snmp`    : Polls network devices (routers, switches, firewalls) using SNMP OIDs and community strings.
+-> `check_by_ssh`  : Connects via SSH to run monitoring checks on remote Unix/Linux servers without installing an agent.
+-> `check_nt`      : Legacy plugin for querying NSClient++ agents on Windows servers.
+
+### Network & Application Protocol Checks
+-> `check_ping` / `check_icmp` : Checks host reachability (packet loss and Round-Trip Time latency).
+-> `check_http`                : Verifies web server availability, HTTP status codes (`200 OK`), SSL certificates, and response time.
+-> `check_tcp` / `check_udp`   : Tests whether any custom TCP or UDP port is open and accepting connections.
+-> `check_ssh` / `check_smtp` / `check_dns` / `check_dig` / `check_ntp_time` : Verifies health of core infrastructure services.
+
+### Local System Resource Checks
+-> `check_load` / `check_cpu`  : Monitors CPU load averages and processor utilization.
+-> `check_disk` / `check_swap` : Monitors filesystem disk usage and swap space consumption.
+-> `check_procs` / `check_users`: Tracks running process counts and logged-in user sessions.
+-> `utils.pm` / `utils.sh`     : Helper libraries providing standard exit codes (`0=OK`, `1=WARNING`, `2=CRITICAL`, `3=UNKNOWN`) for Perl/Bash plugins.
+
+---
+
+## 3. Nagios Monitoring & Incident Prevention
+
+### How Nagios Prevents Outages Before Users Notice
+-> **Proactive Threshold Alerting (`WARNING` vs. `CRITICAL`):**
+   - Instead of waiting for a server to crash, Nagios triggers early `WARNING` alerts (e.g., Disk > 70% or CPU > 20%) before hitting `CRITICAL` failure thresholds (Disk > 90% or CPU > 40%), giving admins time to clear logs or scale resources.
+-> **Soft vs. Hard State Filtering (`max_check_attempts` & `retry_interval`):**
+   - When a check first fails, Nagios enters a `SOFT` state and re-checks rapidly (`retry_interval 1` for `max_check_attempts 5`) to confirm the issue is real—preventing false-alarm alert fatigue from momentary network blips before escalating to a `HARD` alert.
+-> **Automated Self-Healing via Event Handlers:**
+   - Nagios can trigger custom remediation scripts (`event_handler`) automatically when a service enters a `CRITICAL` state (for example, running `systemctl restart httpd` if Apache stops responding).
+-> **Service Dependency Mapping (`servicedependency`):**
+   - Suppresses cascading alert storms by understanding topology (e.g., if the core router goes `DOWN`, Nagios suppresses redundant alerts for the 50 servers behind it).
+-> **Performance Data & Capacity Planning:**
+   - Plugins output structured performance metrics (`| 'percent'=1.00%;20;40;`) that feed graphing tools (PNP4Nagios / Grafana) to forecast RAM, CPU, and storage exhaustion trends weeks in advance.
+
+
+
+
+
+
+## 6. Adding More NCPA Monitoring Services (`Memory Usage`)
+
+### Step 1: Test NCPA Memory Module Manually via CLI (`nagioserver`)
+-> Navigate to Nagios plugins directory:
+   -> cd /usr/local/nagios/libexec
+-> Run `check_ncpa.py` against `client2` (`192.168.74.224`) using the `memory/virtual` module (with optional `-q` query filter, e.g., `-q 'unit=Gi'` or `-u G`):
+   -> sudo ./check_ncpa.py -t 'ditissdemo25' -H 192.168.74.224 -P 5693 -M memory/virtual -w 60 -c 80 -q 'unit=Gi'
+-> Sample Output:
+   -> WARNING: Memory usage was 63.50 % (Available: 0.60 GiB, Total: 1.64 GiB, Free: 0.22 GiB, Used: 1.04 GiB) | 'available'=0.60GiB;;; 'total'=1.64GiB;;; 'percent'=63.50%;60;80; 'free'=0.22GiB;;; 'used'=1.04GiB;;;
+
+### Step 2: Add `Memory Usage` Service Definition to `client2.cfg` (`nagioserver`)
+-> Edit `/usr/local/nagios/etc/servers/client2.cfg`:
+   -> sudo vim /usr/local/nagios/etc/servers/client2.cfg
+-> Add the corrected `Memory Usage` service block (ensure `service_description` is unique and only ONE `check_command` line exists per block):
+
+   define service {
+       host_name               client2
+       service_description     Memory Usage
+       check_command           check_ncpa!-t 'ditissdemo25' -P 5693 -M memory/virtual -w 60 -c 80 -q 'unit=Gi'
+       max_check_attempts      5
+       check_interval          5
+       retry_interval          1
+       check_period            24x7
+       notification_interval   60
+       notification_period     24x7
+       contacts                nagiosadmin
+       register                1
+   }
+
+### Step 3: Validate Configuration & Restart Nagios Service
+-> Run pre-flight check (`Total Warnings: 0`, `Total Errors: 0`):
+   -> sudo /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg
+-> Restart Nagios to load the new service:
+   -> sudo systemctl restart nagios
+-> Verify in Nagios WebGUI (`http://<nagioserver-IP>/nagios` -> **Services**) that both **CPU Usage** and **Memory Usage** appear under `client2`.
+
+
+
+### Step 4: Create a Permanent `ngverify` Command Alias & Fix Duplicate Service Warning
+
+#### 1. Add Permanent `ngverify` Alias in `~/.bashrc` (`nagioserver`)
+-> Instead of typing the full Nagios verification command every time, add a permanent alias to `~/.bashrc`:
+   -> echo "alias ngverify='sudo /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg'" >> ~/.bashrc
+   -> source ~/.bashrc
+-> Usage:
+   -> ngverify
+   *(Note: Run `ngverify` directly—not `sudo ngverify`—because `sudo` is already embedded inside the alias.)*
+
+#### 2. Resolve Duplicate `service_description` Warning in `client2.cfg`
+-> If `ngverify` reports:
+   `Warning: Duplicate definition found for service 'CPU Usage' on host 'client2'`
+-> Edit `/usr/local/nagios/etc/servers/client2.cfg`:
+   -> sudo vim /usr/local/nagios/etc/servers/client2.cfg
+-> Ensure every `define service` block has a **unique** `service_description` (e.g., `CPU Usage` for the first block, `Memory Usage` for the second block) and only **one** `check_command` line per block.
+-> Re-run `ngverify` (confirm zero duplicate warnings and `Total Errors: 0`) -> Restart Nagios:
+   -> ngverify
+   -> sudo systemctl restart nagios
+
+
+### Step 5: Troubleshooting `check_ncpa.py` `-q` Argument Error (`Memory Usage`)
+
+#### 1. Error Observed in Nagios WebGUI
+-> Current Status     : `CRITICAL`
+-> Status Information : `(No output on stdout) stderr: Usage: check_ncpa.py [options] check_ncpa.py: error: -q option requires 1 argument`
+
+#### 2. Root Cause
+-> Leaving a trailing `-q` flag without a value (for example, copying `-q 'aggregate=avg'` from `cpu/percent` and deleting only `'aggregate=avg'`) causes `check_ncpa.py` to exit with a syntax error.
+-> Unlike `cpu/percent` (which uses `-q 'aggregate=avg'` to average multiple CPU cores), `memory/virtual` does not require a `-q` flag.
+
+#### 3. Fix in `/usr/local/nagios/etc/servers/client2.cfg` (`nagioserver`)
+-> Edit `client2.cfg`:
+   -> sudo vim /usr/local/nagios/etc/servers/client2.cfg
+-> Remove `-q` from the `Memory Usage` service definition:
+   define service {
+       host_name               client2
+       service_description     Memory Usage
+       check_command           check_ncpa!-t 'ditissdemo25' -P 5693 -M memory/virtual -w 60 -c 80
+       max_check_attempts      5
+       check_interval          5
+       retry_interval          1
+       check_period            24x7
+       notification_interval   60
+       notification_period     24x7
+       contacts                nagiosadmin
+       register                1
+   }
+-> Save and exit (`:wq`)
+
+#### 4. Validate, Restart & Verify in Nagios WebGUI
+-> Verify configuration syntax (`Total Warnings: 0`, `Total Errors: 0`):
+   -> ngverify
+-> Restart the Nagios service:
+   -> sudo systemctl restart nagios
+-> Open Nagios WebGUI (`http://<nagioserver-IP>/nagios` -> **Services**) and confirm `Memory Usage` updates from `CRITICAL` to `OK` / `WARNING` (e.g., `WARNING: Memory usage was 63.50 %`).
+
+
+
+
+## 7. Custom Plugin Monitoring via NCPA (`check_httpd.sh`)
+
+### Step 1: Create & Deploy `check_httpd.sh` on Client (`client2`)
+-> Create the script (`sudo vim ~/check_httpd.sh`):
+   #!/bin/bash
+   rpm -qa | grep -q httpd
+   if [ $? -eq 0 ]; then
+       systemctl is-active --quiet httpd
+       if [ $? -eq 0 ]; then
+           echo "OK: The httpd service is running"
+           exit 0
+       else
+           echo "WARNING: The httpd service is not running"
+           exit 1
+       fi
+   else
+       echo "CRITICAL: httpd service is not installed"
+       exit 2
+   fi
+-> Make executable and copy into NCPA's `plugins/` directory on `client2`:
+   -> sudo chmod +x check_httpd.sh
+   -> sudo cp check_httpd.sh /usr/local/ncpa/plugins/
+
+### Step 2: Test Custom Script Manually from Nagios Server (`nagioserver`)
+-> Navigate to Nagios plugins directory:
+   -> cd /usr/local/nagios/libexec/
+-> Run `check_ncpa.py` targeting the `plugins/check_httpd.sh` API node (must prefix with `plugins/` and use uppercase `-P 5693`):
+   -> ./check_ncpa.py -H 192.168.74.224 -t ditissdemo25 -M plugins/check_httpd.sh -P 5693
+-> Output Verified:
+   -> WARNING: The httpd service is not running | 'status'=1;1;2;;
+   *(Note: Calling `-M check_httpd.sh` without `plugins/` returns `UNKNOWN: The node (check_httpd.sh) requested does not exist`.)*
+
+### Step 3: Add Service Definition to `client2.cfg` & Reload Nagios (`nagioserver`)
+-> Edit `/usr/local/nagios/etc/servers/client2.cfg` (`sudo vim /usr/local/nagios/etc/servers/client2.cfg`):
+
+   define service {
+       host_name               client2
+       service_description     HTTPD Custom Check
+       check_command           check_ncpa!-t 'ditissdemo25' -P 5693 -M 'plugins/check_httpd.sh'
+       max_check_attempts      5
+       check_interval          5
+       retry_interval          1
+       check_period            24x7
+       notification_interval   60
+       notification_period     24x7
+       contacts                nagiosadmin
+       register                1
+   }
+
+-> Verify configuration & restart Nagios:
+   -> ngverify
+   -> sudo systemctl restart nagios
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+### Step 3: Add `httpd status` Service to `client2.cfg` & Verify Live State Change
+
+#### 1. Add Service Definition in `/usr/local/nagios/etc/servers/client2.cfg` (`nagioserver`)
+-> Edit `client2.cfg` (`sudo vim /usr/local/nagios/etc/servers/client2.cfg`) and add:
+
+   define service {
+       host_name               client2
+       service_description     httpd status
+       check_command           check_ncpa!-t 'ditissdemo25' -M plugins/check_httpd.sh -P 5693
+       max_check_attempts      5
+       check_interval          5
+       retry_interval          1
+       check_period            24x7
+       notification_interval   60
+       notification_period     24x7
+       contacts                nagiosadmin
+       register                1
+   }
+-> *(Note: Ensure uppercase `-P 5693` is used for the port flag and the closing curly brace `}` is present at the bottom of the file.)*
+
+#### 2. Verify Configuration & Restart Nagios Service (`nagioserver`)
+-> Run pre-flight syntax check (`Total Warnings: 0`, `Total Errors: 0`):
+   -> ngverify
+-> Restart Nagios to load the new `httpd status` service:
+   -> sudo systemctl restart nagios
+
+#### 3. Start `httpd` on Client (`client2`) & Refresh Nagios WebGUI
+-> On `client2`, start the Apache web server:
+   -> sudo systemctl start httpd
+-> In Nagios WebGUI (`http://<nagioserver-IP>/nagios` -> **Services**):
+   -> Click `httpd status` under `client2` -> Click **Re-schedule the next check of this service** -> **Commit** (or wait for the next check interval).
+   -> Confirm status transitions from `WARNING: The httpd service is not running` to **`OK: The httpd service is running`**.
+
+
+
+
+
+
+## 8. Custom Plugin Monitoring via NCPA (`check_firewalld.sh`)
+
+### Step 1: Create & Deploy `check_firewalld.sh` on Client (`client2`) (First Image)
+-> Create the script (`sudo vim ~/check_firewalld.sh`):
+   #!/bin/bash
+
+   rpm -qa | grep -q firewalld
+   if [ $? -eq 0 ]; then
+       systemctl is-active --quiet firewalld
+       if [ $? -eq 0 ]; then
+           echo "OK: The firewalld service is running"
+           exit 0
+       else
+           echo "CRITICAL: The firewalld service is not running"
+           exit 2
+       fi
+   else
+       echo "WARNING: The firewalld service is not installed"
+       exit 1
+   fi
+-> Make executable and copy into NCPA's `plugins/` directory on `client2`:
+   -> sudo chmod +x ~/check_firewalld.sh
+   -> sudo cp ~/check_firewalld.sh /usr/local/ncpa/plugins/
+
+### Step 2: Test Custom Script Manually from Nagios Server (`nagioserver`)
+-> Run `check_ncpa.py` from `/usr/local/nagios/libexec/`:
+   -> ./check_ncpa.py -H 192.168.74.224 -t 'ditissdemo25' -M plugins/check_firewalld.sh -P 5693
+-> Expected Output:
+   -> OK: The firewalld service is running | 'status'=0;1;2;;
+
+### Step 3: Add `firewalld status` Service to `client2.cfg` & Reload Nagios (`nagioserver`) (Second Image)
+-> Edit `/usr/local/nagios/etc/servers/client2.cfg` (`sudo vim /usr/local/nagios/etc/servers/client2.cfg`) and append:
+
+   define service {
+       host_name               client2
+       service_description     firewalld status
+       check_command           check_ncpa!-t 'ditissdemo25' -M plugins/check_firewalld.sh -P 5693
+       max_check_attempts      5
+       check_interval          5
+       retry_interval          1
+       check_period            24x7
+       register                1
+   }
+
+-> Verify configuration & restart Nagios:
+   -> ngverify
+   -> sudo systemctl restart nagios
+-> Verify in Nagios WebGUI (`http://192.168.74.57/nagios/` -> **Services**) that `firewalld status` reports `OK: The firewalld service is running`.
+
+
+
+
+
+
+
+## 9. Configuring Postfix Mail Server for Nagios Alert Notifications (`nagioserver`)
+
+### Step 1: Check & Install Postfix on `nagioserver`
+-> Check if Postfix is already installed/active:
+   -> rpm -qa | grep postfix
+   -> systemctl is-active postfix
+-> Install Postfix:
+   -> sudo dnf install postfix -y
+
+### Step 2: Configure `/etc/postfix/main.cf` (`sudo vim /etc/postfix/main.cf`)
+
+#### 1. Hostname & Domain Identity (First Image)
+-> Uncomment / Set:
+   myhostname = nagios-srv.ditiss.lab
+   mydomain = ditiss.lab
+-> **Reason:** Defines the Fully Qualified Domain Name (FQDN) and local mail domain used by Postfix when identifying itself in SMTP headers and bounce messages.
+
+#### 2. Outgoing Sender Domain (`myorigin`) (Second Image)
+-> Uncomment:
+   myorigin = $mydomain
+-> **Reason:** Appends `@ditiss.lab` (instead of `@nagios-srv.ditiss.lab`) to outgoing local emails (e.g., `nagios@ditiss.lab`) so sender addresses match your clean domain name.
+
+#### 3. Listening Network Interfaces (`inet_interfaces`) (Second & Third Images)
+-> Uncomment `inet_interfaces = all` AND comment out `#inet_interfaces = localhost`:
+   inet_interfaces = all
+   #inet_interfaces = localhost
+-> **Reason:** By default, Postfix listens only on `localhost` (`127.0.0.1`), which blocks mail from other machines on the LAN. Commenting out `localhost` and enabling `all` allows Postfix to accept and send mail across all network interfaces.
+
+#### 4. Local Mail Destinations (`mydestination`) (Fourth Image)
+-> Uncomment the line including `$mydomain` (and comment out the shorter default line above it):
+   #mydestination = $myhostname, localhost.$mydomain, localhost
+   mydestination = $myhostname, localhost.$mydomain, localhost, $mydomain
+-> **Reason:** Tells Postfix which domains it should accept and deliver locally on this server rather than trying to relay them externally—adding `$mydomain` allows local users to receive emails addressed to `user@ditiss.lab`.
+
+#### 5. Trusted Relay Networks (`mynetworks`) (Fifth Image)
+-> Uncomment and configure your local subnet:
+   mynetworks = 192.168.74.0/24, 127.0.0.0/8
+-> **Reason:** Restricts SMTP mail relaying strictly to trusted local hosts (`192.168.74.0/24` and loopback) so unauthorized external networks cannot abuse your server as an open spam relay.
+
+#### 6. Local Mailbox Storage Format (`home_mailbox`)
+-> Uncomment:
+   home_mailbox = Maildir/
+-> **Reason:** Configures Postfix to store incoming user emails in the modern `~/Maildir/` directory structure inside each user's home folder (each message saved as an individual file, avoiding file-locking corruption compared to single-file `/var/spool/mail/` mbox format).
+
+### Step 3: Start, Enable & Allow Postfix Through Firewall (`nagioserver`)
+-> Start and enable Postfix:
+   -> sudo systemctl enable --now postfix
+   -> sudo systemctl status postfix
+-> Open SMTP port `25/tcp` in `firewalld`:
+   -> sudo firewall-cmd --add-service=smtp --permanent
+   -> sudo firewall-cmd --reload
+
+
+
+
+
+
+### Step 4: Create Local `nagiosadmin` User, Install `s-nail` & Test Postfix Mail Delivery
+
+#### 1. Create the Local `nagiosadmin` System User (`nagioserver`)
+-> Create the Linux user account to receive local emails addressed to `nagiosadmin@ditiss.lab`:
+   -> sudo useradd nagiosadmin
+   -> sudo passwd nagiosadmin
+
+#### 2. Install the `s-nail` Mail Client Package
+-> On RHEL/CentOS 9, the `mail` command is provided by the `s-nail` package:
+   -> sudo yum install s-nail.x86_64 -y
+
+#### 3. Send a Test Email to `nagiosadmin@ditiss.lab`
+-> Run `mail` from the CLI:
+   -> mail -s test nagiosadmin@ditiss.lab
+   -> Type the email body text -> press `Enter`, type `.` (or press `Ctrl+D`) to finish -> type `yes` at the confirmation prompt (`Send this message [yes/no]? yes`).
+
+#### 4. Verify Email Delivery Inside `nagiosadmin`'s `Maildir/`
+-> Switch to the `nagiosadmin` user and inspect the `Maildir/new/` directory:
+   -> su - nagiosadmin
+   -> ls -la
+   -> ls Maildir/
+      -> cur  new  tmp
+   -> ls Maildir/new/
+      -> 1796485715.V10302I1b42dfM573096.nagioserver   (Confirms Postfix delivered the email directly into `~/Maildir/new/`)
+   -> cat Maildir/new/*                                (View the raw email headers and message body)
