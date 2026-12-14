@@ -1,0 +1,213 @@
+# OpenVPN Remote Access Lab
+
+## Network design
+
+```
+                  bridged network 192.168.74.0/24                 host-only 192.168.170.0/24
+
+ ┌────────────┐                        ┌────────────────────┐                  ┌────────────────┐
+ │ vpnclient  │ ═══ VPN tunnel ══════► │   openvpnserver    │ ───────────────► │ internalserver │
+ │ bridged IP │     10.8.0.0/24        │ 192.168.74.83      │                  │ 192.168.170.10 │
+ │ 10.8.0.2   │     UDP 1194           │ 192.168.170.5      │                  │ gw .170.5      │
+ └────────────┘                        │ 10.8.0.1 (tun0)    │                  └────────────────┘
+                                       └────────────────────┘
+```
+
+| Machine | Adapter | IP address | Gateway |
+|---|---|---|---|
+| `openvpnserver` | Bridged (`ens160`) | `192.168.74.83` | `192.168.74.254` |
+| `openvpnserver` | Host-only (`ens224`) | `192.168.170.5` | none |
+| `vpnclient` | Bridged | from the network | `192.168.74.254` |
+| `internalserver` | Host-only (`ens160`) | `192.168.170.10` | `192.168.170.5` |
+
+Run all setup commands as root (`sudo -i`). Check card names with `ip -br a` before you start.
+
+---
+## Internal server
+
+sudo mkdir /vpn-test
+sudo nano index.html
+sudo firewall-cmd --add-port=8000/tcp
+sudo python3 -m http.server
+
+## VPN SERVER
+
+sudo iptables -I INPUT 1 -p tcp --dport 8000 -j ACCEPT
+curl 192.168.120.10:8000
+
+sudo vi /etc/selinux/config
+      SELinux=disabled
+
+sudo setenforce 0
+echo 1 | sudo tee /proc/sys/net/ipv4/ip_forward
+
+sudo dnf install epel-release -y
+sudo dnf install openvpn wget tar -y
+cd /etc/openvpn
+sudo wget https://github.com/OpenVPN/easy-rsa/releases/download/v3.0.6/EasyRSA-unix-v3.0.6.tgz
+sudo tar xvzf EasyRSA-unix-v3.0.6.tgz
+sudo mv EasyRSA-v3.0.6 easy-rsa
+cd easy-rsa
+vi vars
+      set_var EASYRSA "$PWD"
+      set_var EASYRSA_PKI "$EASYRSA/pki"
+      set_var EASYRSA_DN "cn_only"
+      set_var EASYRSA_REQ_COUNTRY "IN"
+      set_var EASYRSA_REQ_PROVINCE "Maharastra"
+      set_var EASYRSA_REQ_CITY "Pune"
+      set_var EASYRSA_REQ_ORG "Demo Labs"
+      set_var EASYRSA_REQ_EMAIL ""
+      set_var EASYRSA_REQ_OU "Demo Labs CA"
+      set_var EASYRSA_KEY_SIZE 2048
+      set_var EASYRSA_ALGO rsa
+      set_var EASYRSA_CA_EXPIRE 7500
+      set_var EASYRSA_CERT_EXPIRE 365
+      set_var EASYRSA_NS_SUPPORT "no"
+      set_var EASYRSA_NS_COMMENT "Demo Labs"
+      set_var EASYRSA_EXT_DIR "$EASYRSA/x509-types"
+      set_var EASYRSA_SSL_CONF "$EASYRSA/openssl-easyrsa.cnf"
+      set_var EASYRSA_DIGEST "sha256"
+Save the file.
+
+
+sudo ./easyrsa init-pki
+sudo ./easyrsa build-ca
+# Type a password for the CA. Remember this password as it will be required later while signing the certificates.
+# When it prompts for a common name for CA, enter a name. Here the name given is demo-ca.
+# Now generate the certificate for the openvpnserver.
+    sudo ./easyrsa gen-req openvpnserver nopass
+
+# Press Enter at the prompt for the hostname as we will use the default openvpnserver.
+# Now get the certificate signed from CA.
+    sudo ./easyrsa sign-req server openvpnserver
+# Type yes at the above prompt.
+# Enter the CA password given in the above steps when prompted for the passphrase. Next
+    sudo ./easyrsa gen-dh
+# The server certificates are generated . Copy them to the server directory as OpenVPN server requires these files in that directory.
+    sudo cp pki/ca.crt /etc/openvpn/server
+sudo cp pki/dh.pem /etc/openvpn/server
+sudo cp pki/private/openvpnserver.key /etc/openvpn/server
+sudo cp pki/issued/openvpnserver.crt /etc/openvpn/server
+
+# Generate Client Certificates
+    sudo ./easyrsa gen-req client1 nopass
+# Press Enter at the hostname prompt.
+# Next get the certificate signed from the CA.
+    sudo ./easyrsa sign-req client client1
+
+# Enter the CA password when prompted for the passphrase.
+
+# Copy client certificates to the client directory.
+sudo cp pki/ca.crt /etc/openvpn/client/
+sudo cp pki/issued/client1.crt /etc/openvpn/client
+sudo cp pki/private/client1.key /etc/openvpn/client
+
+# Now create the server.conf file.
+sudo vi /etc/openvpn/server/server.conf
+
+# Add following to the file.
+port 1194
+proto udp
+dev tun
+ca /etc/openvpn/server/ca.crt
+cert /etc/openvpn/server/openvpnserver.crt
+key /etc/openvpn/server/openvpnserver.key
+dh /etc/openvpn/server/dh.pem
+server 10.8.0.0 255.255.255.0
+#push "redirect-gateway def1"
+push "route 192.168.120.10 255.255.255.0" ### match this address to your LAN side network address.
+#push "dhcp-option DNS 208.67.222.222"
+#push "dhcp-option DNS 208.67.220.220"
+duplicate-cn
+cipher AES-256-CBC
+tls-version-min 1.2
+tls-cipher TLS-DHE-RSA-WITH-AES-256-GCM-SHA384:TLS-DHE-RSA-WITH-AES-256-CBC-SHA256:TLSDHE-RSA-WITH-AES-128-GCM-SHA256:TLS-DHE-RSA-WITH-AES-128-CBC-SHA256
+auth SHA512
+auth-nocache
+keepalive 20 60
+persist-key
+persist-tun
+compress lz4
+daemon
+user nobody
+group nobody
+log-append /var/log/openvpn.log
+verb 3
+
+:wq ---- Save the file.
+
+# Now start and enable the OpenVPN server service.
+sudo systemctl start openvpn-server@server
+sudo systemctl status openvpn-server@server
+sudo systemctl enable openvpn-server@server
+
+# Create client configuration file
+sudo vi /etc/openvpn/client/client1.ovpn
+
+# Add following to the file.
+client
+dev tun
+proto udp
+remote 192.168.1.102 1194    ### vpn-server-ip
+ca ca.crt
+cert client1.crt
+key client1.key
+cipher AES-256-CBC
+auth SHA512
+auth-nocache
+tls-version-min 1.2
+tls-cipher TLS-DHE-RSA-WITH-AES-256-GCM-SHA384:TLS-DHE-RSA-WITH-AES-256-CBC-SHA256:TLSDHE-
+RSA-WITH-AES-128-GCM-SHA256:TLS-DHE-RSA-WITH-AES-128-CBC-SHA256
+resolv-retry infinite
+compress lz4
+nobind
+persist-key
+persist-tun
+mute-replay-warnings
+verb 3
+
+:wq --- Save the file.
+
+# Add following rules to firewalld on the OpenVPN Server
+sudo firewall-cmd --permanent --add-service=openvpn
+sudo firewall-cmd --permanent --zone=trusted --add-service=openvpn
+sudo firewall-cmd --permanent --zone=trusted --change-interface=tun0
+sudo firewall-cmd --add-masquerade
+sudo firewall-cmd --permanent --add-masquerade
+sudo firewall-cmd --permanent --direct --passthrough ipv4 -t nat -A POSTROUTING -s 10.8.0.0/24 -o ens160 -j MASQUERADE
+sudo firewall-cmd --reload
+
+[ ON VPN CLIENT SIDE ]--------------------
+# From the Server copy client configuration files to the VPN (Remote) client machine.
+sudo scp /etc/openvpn/client/*.* client@vpn-client-ip:/home/client
+
+# Replace vpn-client-ip with the actual IP address of the VPN client in the above command.
+
+# Now go to the VPN client machine. Login as client user.
+
+# Install following packages.
+sudo dnf install epel-release -y
+sudo dnf install openvpn -y
+
+# Once the packages are installed copy the files copied from the VPN server as below.
+sudo setenforce 0
+Disable SELINUX.
+sudo cp /home/client/ca.crt /etc/openvpn/client
+sudo cp /home/client/client1.crt /etc/openvpn/client
+sudo cp /home/client/client1.key /etc/openvpn/client
+
+# Edit the client1.ovpn file. Put the server IP address in the remote field as shown below.
+# Now start the VPN connection with command,
+        sudo openvpn --config client1.ovpn
+
+# On successful connection you will get following messages.
+# The cursor will keep on blinking. You can not use this terminal now.
+# Open another terminal check with
+        ip -br a
+
+# Ping to the LAN computer IP
+# ssh to the LAN computer IP.
+# Disconnect the VPN connection by pressing ctrl+C and check the above steps again.
+      curl 192.168.120.10:8000
+
+
