@@ -177,11 +177,12 @@ sudo firewall-cmd --permanent --add-masquerade
 sudo firewall-cmd --permanent --direct --passthrough ipv4 -t nat -A POSTROUTING -s 10.8.0.0/24 -o ens160 -j MASQUERADE
 sudo firewall-cmd --reload
 
-[ ON VPN CLIENT SIDE ]--------------------
 # From the Server copy client configuration files to the VPN (Remote) client machine.
-sudo scp /etc/openvpn/client/*.* client@vpn-client-ip:/home/client
+sudo scp /etc/openvpn/client/{ca.crt,client1.crt,client1.key,client1.ovpn} ndc@192.168.1.114:/home/ndc/
 
 # Replace vpn-client-ip with the actual IP address of the VPN client in the above command.
+
+[ ON VPN CLIENT SIDE ]--------------------
 
 # Now go to the VPN client machine. Login as client user.
 
