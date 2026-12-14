@@ -106,6 +106,7 @@ sudo cp pki/private/client1.key /etc/openvpn/client
 sudo vi /etc/openvpn/server/server.conf
 
 # Add following to the file.
+
 port 1194
 proto udp
 dev tun
@@ -115,7 +116,7 @@ key /etc/openvpn/server/openvpnserver.key
 dh /etc/openvpn/server/dh.pem
 server 10.8.0.0 255.255.255.0
 #push "redirect-gateway def1"
-push "route 192.168.120.10 255.255.255.0" ### match this address to your LAN side network address.
+push "route 192.168.120.0 255.255.255.0"   ### match this address to your LAN side network address.
 #push "dhcp-option DNS 208.67.222.222"
 #push "dhcp-option DNS 208.67.220.220"
 duplicate-cn
@@ -145,10 +146,11 @@ sudo systemctl enable openvpn-server@server
 sudo vi /etc/openvpn/client/client1.ovpn
 
 # Add following to the file.
+
 client
 dev tun
 proto udp
-remote 192.168.1.102 1194    ### vpn-server-ip
+remote 192.168.1.102 1194     ### vpn-server-ip-WAN
 ca ca.crt
 cert client1.crt
 key client1.key
@@ -156,8 +158,7 @@ cipher AES-256-CBC
 auth SHA512
 auth-nocache
 tls-version-min 1.2
-tls-cipher TLS-DHE-RSA-WITH-AES-256-GCM-SHA384:TLS-DHE-RSA-WITH-AES-256-CBC-SHA256:TLSDHE-
-RSA-WITH-AES-128-GCM-SHA256:TLS-DHE-RSA-WITH-AES-128-CBC-SHA256
+tls-cipher TLS-DHE-RSA-WITH-AES-256-GCM-SHA384:TLS-DHE-RSA-WITH-AES-256-CBC-SHA256:TLSDHE-RSA-WITH-AES-128-GCM-SHA256:TLS-DHE-RSA-WITH-AES-128-CBC-SHA256
 resolv-retry infinite
 compress lz4
 nobind
@@ -199,6 +200,7 @@ sudo cp /home/client/client1.key /etc/openvpn/client
 
 # Edit the client1.ovpn file. Put the server IP address in the remote field as shown below.
 # Now start the VPN connection with command,
+       
         sudo openvpn --config client1.ovpn
 
 # On successful connection you will get following messages.
@@ -208,7 +210,5 @@ sudo cp /home/client/client1.key /etc/openvpn/client
 
 # Ping to the LAN computer IP
 # ssh to the LAN computer IP.
-# Disconnect the VPN connection by pressing ctrl+C and check the above steps again.
-      curl 192.168.120.10:8000
-
-
+      
+curl 192.168.120.10:8000
